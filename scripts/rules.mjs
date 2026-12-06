@@ -1,0 +1,42 @@
+export const LEVELS = ["Intact", "Scratched", "Worn Down", "Battleworn", "Broken"];
+const integer = (v, min, max, fallback) => Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.max(min, Math.min(max, Math.trunc(Number(v)))) : fallback;
+export function normalize(raw={}, defaultMax=3) {
+  raw ??= {};
+  const max=integer(raw.max,3,100,integer(defaultMax,3,100,3));
+  const level=integer(raw.level,0,4,0);
+  return {enabled:raw.enabled===true,max,current:integer(raw.current,0,max,max),level};
+}
+export function lose(raw,kind) {
+  const s=normalize(raw);
+  if(!s.enabled||s.level===4)return s;
+  // Shields move directly to the next listed damage level.
+  // Breaking after Battleworn is a GM decision, not an invented automatic rule.
+  if(kind==="shield") return s.level<3?{...s,level:s.level+1,current:s.max}:{...s,current:0};
+  if(s.current>1)return {...s,current:s.current-1};
+  if(s.level<3)return {...s,level:s.level+1,current:s.max};
+  return {...s,current:0};
+}
+export function mend(raw,rarity) {
+  const s=normalize(raw);
+  if(!s.enabled||rarity!=="common"||s.level!==0||s.current>=s.max)return null;
+  return {...s,current:s.current+1};
+}
+export function penalty(kind,level) {
+  if(level===4)return "Unusable — Broken (GM adjudication).";
+  if(!level)return "No penalty.";
+  if(kind!=="weapon")return `−${level} AC`;
+  return ["No penalty.","Remove the Ability Modifier from Attack Rolls.","Remove the Ability Modifier from Damage Rolls.","−3 to Attack and Damage Rolls."][level];
+}
+export function naturalD20(roll) {
+  const die=(roll?.dice??[]).find(d=>d.faces===20);
+  const active=die?.results?.filter(r=>r.active!==false&&!r.discarded)??[];
+  return active.length===1 ? Number(active[0].result) : null;
+}
+export function kindOf(item) {
+  if(item?.type==="weapon")return "weapon";
+  if(item?.type!=="equipment")return null;
+  const type=item.system?.type?.value??item.system?.armor?.type;
+  if(type==="shield")return "shield";
+  if(["light","medium","heavy","lightArmor","mediumArmor","heavyArmor"].includes(type))return "armor";
+  return null;
+}

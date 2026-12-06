@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {normalize,lose,mend,penalty,naturalD20,kindOf} from '../scripts/rules.mjs';
+const base=()=>normalize({enabled:true});
+test('default 3, opt-in and bounded settings',()=>{assert.deepEqual(normalize(),{enabled:false,max:3,current:3,level:0});assert.equal(normalize({max:5,current:99}).current,5);assert.equal(normalize({max:1}).max,3);});
+test('three losses advance exactly one stage and reset pool',()=>{let s=base();for(let i=0;i<3;i++)s=lose(s,'weapon');assert.deepEqual(s,{enabled:true,max:3,current:3,level:1});});
+test('quality can raise threshold',()=>{let s=normalize({enabled:true,max:5});for(let i=0;i<4;i++)s=lose(s,'armor');assert.equal(s.level,0);assert.equal(lose(s,'armor').level,1);});
+test('shield advances immediately and breaking stays GM-controlled',()=>{let s=base();for(let i=0;i<3;i++)s=lose(s,'shield');assert.equal(s.level,3);s=lose(s,'shield');assert.equal(s.level,3);assert.equal(s.current,0);});
+test('depleted Battleworn weapon never automatically breaks',()=>{const s=lose({...base(),level:3,current:1},'weapon');assert.equal(s.level,3);assert.equal(s.current,0);});
+test('Mending only Common and Intact',()=>{const s={...base(),current:1};assert.equal(mend(s,'common').current,2);assert.equal(mend(s,'rare'),null);assert.equal(mend({...s,level:1},'common'),null);assert.equal(mend(base(),'common'),null);});
+test('advantage/disadvantage uses active die, not discarded natural 1',()=>{assert.equal(naturalD20({dice:[{faces:20,results:[{result:1,active:false},{result:17,active:true}]}]}),17);assert.equal(naturalD20({dice:[{faces:20,results:[{result:1,active:true}]}]}),1);});
+test('weapon-specific conditions not cumulative',()=>{assert.match(penalty('weapon',1),/Attack Rolls/);assert.match(penalty('weapon',2),/Damage Rolls/);assert.match(penalty('weapon',3),/−3/);assert.equal(penalty('armor',2),'−2 AC');});
+test('equipment classification',()=>{assert.equal(kindOf({type:'weapon'}),'weapon');assert.equal(kindOf({type:'equipment',system:{type:{value:'shield'}}}),'shield');assert.equal(kindOf({type:'equipment',system:{type:{value:'heavy'}}}),'armor');assert.equal(kindOf({type:'equipment',system:{type:{value:'trinket'}}}),null);});

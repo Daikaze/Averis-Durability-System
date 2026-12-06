@@ -1,1 +1,21 @@
-# Averis-Durability-System
+# Averis Durability System v0.1.0
+Foundry VTT 14 only; designed for D&D5e 6.x. English interface. No external modules required.
+
+## Install
+In Foundry Setup > Add-on Modules > Install Module, paste this manifest URL:
+https://raw.githubusercontent.com/Daikaze/Averis-Durability-System/main/module.json
+
+Alternatively, close Foundry, extract the `averis-durability-system` directory into your Foundry Data/modules directory, restart, and enable the module in Manage Modules. Open an Actor or weapon/armor/shield Item sheet and click the hammer in the header. Players with ownership may view the saved status; manual edits are GM-only. Enable tracking per item and set maximum Durability (default 3). Existing items are untouched until enabled.
+
+## Rules
+- Weapons: a Natural 1 loses one Durability. Armor: a received critical hit loses one Durability. Shields: a received critical hit advances one Damage Level directly. At depletion, the next listed level begins with maximum Durability. The GM decides when exhausted Battleworn gear becomes Broken (the earlier rules did not specify an automatic breakpoint).
+- Scratched: armor/shield -1 AC; weapon removes its ability modifier from attack rolls. Worn Down: -2 AC; weapon removes its ability modifier from damage rolls. Battleworn: -3 AC; weapon -3 attack and damage. Levels are not cumulative. Broken is GM-controlled and blocks standard activity use.
+- Common, Intact item only: Mending restores one Durability. A Repair Kit must match the item's rarity; a Blacksmith/Armorsmith repair takes one day. The GM confirms the requirements and enters the resulting condition; no invented costs, repair amounts or quality table.
+
+## Automation and limitations
+- Optional Automatic weapon Natural 1 setting (off initially) uses the D&D5e postRollAttack hook and the selected d20 result; no Midi-QOL dependency. Turn it on after testing your rolling workflow. Manual armor/shield damage avoids guessing which item absorbed a critical hit. GM must confirm a critical attack actually hit.
+- Armor/shield AC penalties are implemented as module-owned transfer Active Effects, with equipped-state handling. Weapon-specific modifiers are displayed as reminders and applied manually; global actor attack bonuses would incorrectly affect other weapons. Broken gear is not automatically unequipped; its physical handling remains GM-controlled.
+- Repair Kit inventory consumption and smith time are GM-adjudicated. No automatic purchases or item deletion. Source item data and other effects are not overwritten.
+- Syntax and pure rules unit tests are run locally and in CI. Actual Foundry v14/D&D5e runtime, item-sheet integration, Active Effects and MIDI-QOL compatibility need in-world testing. The manifest's v14 target is not a claim of live compatibility verification.
+
+API documentation: https://github.com/foundryvtt/dnd5e/wiki/Hooks ; https://github.com/foundryvtt/dnd5e/wiki/Active-Effect-Guide ; https://foundryvtt.com/api/v14/classes/foundry.applications.sheets.ItemSheetV2.html
