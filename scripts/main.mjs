@@ -1,5 +1,6 @@
 import {LEVELS, normalize, lose, mend, penalty, naturalD20, kindOf} from './rules.mjs';
 const MOD='averis-durability-system', FLAG='durability', EFFECT='acPenalty';
+// D&D5e 5.3.3 uses postRollAttack(rolls, {subject: activity}) and transfer-effect suppression on unequipped equipment.
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dialog=()=>foundry.applications.api.DialogV2;
 const gm=()=>game.user.isGM;
@@ -13,7 +14,7 @@ async function syncAC(item,s){
   const effects=Array.from(item.effects??[]).filter(e=>e.getFlag(MOD,EFFECT)===true);
   const active=s.enabled&&s.level>0&&s.level<4;
   if(!active){if(effects.length)await item.deleteEmbeddedDocuments('ActiveEffect',effects.map(e=>e.id));return;}
-  const data={name:`Durability: ${LEVELS[s.level]}`,img:'icons/svg/shield.svg',transfer:true,disabled:!!(item.parent?.documentName==='Actor'&&!item.system?.equipped),changes:[{key:'system.attributes.ac.bonus',mode:CONST.ACTIVE_EFFECT_MODES.ADD,value:String(-s.level),priority:20}],flags:{[MOD]:{[EFFECT]:true}}};
+  const data={name:`Durability: ${LEVELS[s.level]}`,img:'icons/svg/shield.svg',transfer:true,disabled:false,changes:[{key:'system.attributes.ac.bonus',mode:CONST.ACTIVE_EFFECT_MODES.ADD,value:String(-s.level),priority:20}],flags:{[MOD]:{[EFFECT]:true}}};
   if(effects[0])await effects[0].update(data);else await item.createEmbeddedDocuments('ActiveEffect',[data]);
   if(effects.length>1)await item.deleteEmbeddedDocuments('ActiveEffect',effects.slice(1).map(e=>e.id));
 }
@@ -66,7 +67,7 @@ async function openActor(actor){
 }
 // Native sheet header buttons, not attack or activity dialogs.
 function headerButton(app,document,kind,fn){
-  const root=app.element;if(!root?.querySelector||!document?.isOwner)return;
+  const root=app.element?.querySelector?app.element:app.element?.[0];if(!root?.querySelector||!document?.isOwner)return;
   const header=root.querySelector('.window-header');if(!header||header.querySelector('.ads-header-button'))return;
   const b=globalThis.document.createElement('button');b.type='button';b.className='header-control icon fa-solid fa-hammer ads-header-button';b.title='Averis Durability';b.setAttribute('aria-label','Averis Durability');
   b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();Promise.resolve(fn(document)).catch(fail);});
@@ -80,7 +81,9 @@ Hooks.once('init',()=>{
 });
 Hooks.on('renderItemSheetV2',app=>{const item=app.document??app.item;if(item?.documentName==='Item'&&kindOf(item))headerButton(app,item,'item',openItem);});
 Hooks.on('renderActorSheetV2',app=>{const actor=app.document??app.actor;if(actor?.documentName==='Actor')headerButton(app,actor,'actor',openActor);});
-Hooks.on('updateItem',(item,changes,_options,userId)=>{if(userId!==game.user.id||!item.isOwner||!['armor','shield'].includes(kindOf(item)))return;if(foundry.utils.getProperty(changes,'system.equipped')===undefined&&!Object.hasOwn(changes,'system.equipped'))return;enqueue(item,()=>syncAC(item,state(item))).catch(fail);});
+Hooks.on('renderItemSheet',app=>{const item=app.document??app.item;if(item?.documentName==='Item'&&kindOf(item))headerButton(app,item,'item',openItem);});
+Hooks.on('renderActorSheet',app=>{const actor=app.document??app.actor;if(actor?.documentName==='Actor')headerButton(app,actor,'actor',openActor);});
+// In 5.3.3 Item5e.areEffectsSuppressed handles unequipped items; keep the transfer effect enabled.
 Hooks.on('dnd5e.postRollAttack',(rolls,data)=>{
   const item=data?.subject?.item;if(!item||!Array.isArray(rolls))return;
   const fresh=rolls.filter(r=>r&&typeof r==='object'&&!seen.has(r));fresh.forEach(r=>seen.add(r));

@@ -1,5 +1,5 @@
-# Averis Durability System v0.1.0
-Foundry VTT 14 only; designed for D&D5e 6.x. English interface. No external modules required.
+# Averis Durability System v0.1.1
+Foundry VTT 14 only; targeted at D&D5e 5.3.3 only. English interface. No external modules required.
 
 ## Install
 In Foundry Setup > Add-on Modules > Install Module, paste this manifest URL:
@@ -14,8 +14,12 @@ Alternatively, close Foundry, extract the `averis-durability-system` directory i
 
 ## Automation and limitations
 - Optional Automatic weapon Natural 1 setting (off initially) uses the D&D5e postRollAttack hook and the selected d20 result; no Midi-QOL dependency. Turn it on after testing your rolling workflow. Manual armor/shield damage avoids guessing which item absorbed a critical hit. GM must confirm a critical attack actually hit.
-- Armor/shield AC penalties are implemented as module-owned transfer Active Effects, with equipped-state handling. Weapon-specific modifiers are displayed as reminders and applied manually; global actor attack bonuses would incorrectly affect other weapons. Broken gear is not automatically unequipped; its physical handling remains GM-controlled.
+- Armor/shield AC penalties are implemented as module-owned transfer Active Effects, using D&D5e 5.3.3 native equipped-item effect suppression. Weapon-specific modifiers are displayed as reminders and applied manually; global actor attack bonuses would incorrectly affect other weapons. Broken gear is not automatically unequipped; its physical handling remains GM-controlled.
 - Repair Kit inventory consumption and smith time are GM-adjudicated. No automatic purchases or item deletion. Source item data and other effects are not overwritten.
-- Syntax and pure rules unit tests are run locally and in CI. Actual Foundry v14/D&D5e runtime, item-sheet integration, Active Effects and MIDI-QOL compatibility need in-world testing. The manifest's v14 target is not a claim of live compatibility verification.
+- Syntax and pure rules unit tests are run locally and in CI. Actual Foundry v14/D&D5e 5.3.3 runtime, item-sheet integration, Active Effects and MIDI-QOL compatibility need in-world testing. The manifest's v14 target is not a claim of live compatibility verification.
 
 API documentation: https://github.com/foundryvtt/dnd5e/wiki/Hooks ; https://github.com/foundryvtt/dnd5e/wiki/Active-Effect-Guide ; https://foundryvtt.com/api/v14/classes/foundry.applications.sheets.ItemSheetV2.html
+
+## v0.1.1
+- Manifest targets exactly D&D5e 5.3.3, retaining Foundry v14 only. No flag schema change.
+- Checked the tagged 5.3.3 attack hook, equipment schema and AC formula field against upstream source. Equipped-state suppression is handled by the system; legacy sheet hooks are also supported. Existing module-created AC effects are resynchronized when GM saves the item's Durability settings.
