@@ -1,4 +1,4 @@
-# Averis Durability System v0.1.2
+# Averis Durability System v0.2.0
 Foundry VTT 14 only; targeted at D&D5e 5.3.3 only. English interface. No external modules required.
 
 ## Install
@@ -26,3 +26,9 @@ API documentation: https://github.com/foundryvtt/dnd5e/wiki/Hooks ; https://gith
 
 ## v0.1.2 — Installer packaging
 The automatic installer ZIP contains module.json at its archive root. For manual installation, create Data/modules/averis-durability-system and extract the ZIP contents into that directory. The explicit D&D5e dependency manifest points to the 5.3.3 tag. Core and system version restrictions are unchanged.
+
+## v0.2.0 — Instant GM repairs and automatic penalties
+- GM Full Repair instantly restores Intact and maximum Durability; Actor manager has GM Repair Selected, GM Repair All and Resync Effects. No kit, cost, rarity, time or confirmation for GM override. Rule-based repairs remain available. Only tracked items are repaired.
+- Standard D&D5e 5.3.3 postBuildAttackRollConfig / postBuildDamageRollConfig hooks apply weapon-specific penalties before roll evaluation (no global actor attack penalty). Base/primary damage gets the modifier once. Custom damage formulas without @mod and third-party roll paths that bypass native hooks may require manual handling. Broken weapon rolls are blocked via native pre-roll hooks.
+- AC uses one actor-owned module effect totaling equipped tracked armor/shield penalties. Flat AC uses ac.flat; other calculations use ac.bonus. Legacy item effects are removed during synchronization. Recalculate on equip/unequip, AC calculation changes and item creation/deletion, and on active GM ready for tracked world actors. For synthetic tokens or stale data use Actor > Durability > Resync Effects. Broken armor remains GM-adjudicated as before.
+- Source-level verification against D&D5e release-5.3.3 and unit tests; not a live Foundry runtime or Midi-QOL test. Earlier documentation about manual weapon penalties and item transfer effects is superseded by v0.2.0.

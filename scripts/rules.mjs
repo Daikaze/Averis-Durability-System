@@ -40,3 +40,27 @@ export function kindOf(item) {
   if(["light","medium","heavy","lightArmor","mediumArmor","heavyArmor"].includes(type))return "armor";
   return null;
 }
+
+export function fullRepair(raw) {
+  const s=normalize(raw);
+  return {...s,level:0,current:s.max};
+}
+export function equipmentAC(items,getState) {
+  return Array.from(items??[]).reduce((sum,item)=>{
+    const kind=kindOf(item);if(!["armor","shield"].includes(kind)||!item.system?.equipped)return sum;
+    const s=normalize(getState(item));return sum+(s.enabled&&s.level>0&&s.level<4?-s.level:0);
+  },0);
+}
+// Native 5.3.3 postBuild roll configuration; never modify another weapon or actor bonuses.
+export function applyWeaponPenalty(roll,level,type,primary=true) {
+  if(!roll||!Array.isArray(roll.parts))return false;
+  if((level===1&&type==="attack")||(level===2&&type==="damage"&&primary)){
+    if(!roll.parts.some(p=>typeof p==="string"&&/@mod\b/.test(p)))return false;
+    roll.data={...roll.data,mod:0};return true;
+  }
+  if(level===3&&(type==="attack"||primary)){
+    if(!roll.parts.includes("@averisDurabilityPenalty"))roll.parts.push("@averisDurabilityPenalty");
+    roll.data={...roll.data,averisDurabilityPenalty:-3};return true;
+  }
+  return false;
+}

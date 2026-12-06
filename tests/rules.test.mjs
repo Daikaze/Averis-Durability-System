@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalize,lose,mend,penalty,naturalD20,kindOf} from '../scripts/rules.mjs';
+import {normalize,lose,mend,penalty,naturalD20,kindOf,fullRepair,equipmentAC,applyWeaponPenalty} from '../scripts/rules.mjs';
 const base=()=>normalize({enabled:true});
 test('default 3, opt-in and bounded settings',()=>{assert.deepEqual(normalize(),{enabled:false,max:3,current:3,level:0});assert.equal(normalize({max:5,current:99}).current,5);assert.equal(normalize({max:1}).max,3);});
 test('three losses advance exactly one stage and reset pool',()=>{let s=base();for(let i=0;i<3;i++)s=lose(s,'weapon');assert.deepEqual(s,{enabled:true,max:3,current:3,level:1});});
@@ -11,3 +11,8 @@ test('Mending only Common and Intact',()=>{const s={...base(),current:1};assert.
 test('advantage/disadvantage uses active die, not discarded natural 1',()=>{assert.equal(naturalD20({dice:[{faces:20,results:[{result:1,active:false},{result:17,active:true}]}]}),17);assert.equal(naturalD20({dice:[{faces:20,results:[{result:1,active:true}]}]}),1);});
 test('weapon-specific conditions not cumulative',()=>{assert.match(penalty('weapon',1),/Attack Rolls/);assert.match(penalty('weapon',2),/Damage Rolls/);assert.match(penalty('weapon',3),/−3/);assert.equal(penalty('armor',2),'−2 AC');});
 test('equipment classification',()=>{assert.equal(kindOf({type:'weapon'}),'weapon');assert.equal(kindOf({type:'equipment',system:{type:{value:'shield'}}}),'shield');assert.equal(kindOf({type:'equipment',system:{type:{value:'heavy'}}}),'armor');assert.equal(kindOf({type:'equipment',system:{type:{value:'trinket'}}}),null);});
+
+test('GM full repair restores broken gear and retains tracking and maximum',()=>{assert.deepEqual(fullRepair({enabled:true,max:7,current:0,level:4}),{enabled:true,max:7,current:7,level:0});});
+test('AC totals equipped tracked armor and shields only',()=>{const make=(value,equipped,level,enabled=true)=>({type:'equipment',system:{type:{value},equipped},d:{enabled,level}});const items=[make('heavy',true,2),make('shield',true,1),make('medium',false,3),make('light',true,2,false)];assert.equal(equipmentAC(items,i=>i.d),-3);items[0].d=fullRepair(items[0].d);assert.equal(equipmentAC(items,i=>i.d),-1);});
+test('Scratched attack and Worn Down damage remove ability modifier only on correct roll',()=>{let roll={parts:['@mod','@prof'],data:{mod:4,prof:3}};applyWeaponPenalty(roll,1,'attack');assert.equal(roll.data.mod,0);assert.equal(roll.data.prof,3);let dmg={parts:['1d8 + @mod','@magicalBonus'],data:{mod:4,magicalBonus:2}};assert.equal(applyWeaponPenalty(dmg,2,'attack'),false);assert.equal(applyWeaponPenalty(dmg,2,'damage',false),false);applyWeaponPenalty(dmg,2,'damage',true);assert.equal(dmg.data.mod,0);assert.equal(dmg.data.magicalBonus,2);});
+test('Battleworn applies one -3 per attack and primary damage, never per additional damage part',()=>{let roll={parts:['1d8','@mod'],data:{mod:4}};applyWeaponPenalty(roll,3,'damage');applyWeaponPenalty(roll,3,'damage');assert.equal(roll.parts.filter(p=>p==='@averisDurabilityPenalty').length,1);assert.equal(roll.data.averisDurabilityPenalty,-3);assert.equal(roll.data.mod,4);assert.equal(applyWeaponPenalty({parts:['1d6'],data:{}},3,'damage',false),false);});
