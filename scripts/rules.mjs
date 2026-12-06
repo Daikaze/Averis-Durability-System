@@ -64,3 +64,13 @@ export function applyWeaponPenalty(roll,level,type,primary=true) {
   }
   return false;
 }
+
+export function criticalHit(roll,ac) {
+  if(!roll)return false;
+  const natural=naturalD20(roll);
+  if(natural===20)return true;
+  return roll.isCritical===true&&Number.isFinite(ac)&&Number.isFinite(roll.total)&&roll.total>=ac;
+}
+export function defenseItems(items,getState) {
+  return Array.from(items??[]).filter(i=>["armor","shield"].includes(kindOf(i))&&i.system?.equipped&&normalize(getState(i)).enabled&&normalize(getState(i)).level<4);
+}

@@ -1,10 +1,14 @@
-import {LEVELS, normalize, lose, mend, penalty, naturalD20, kindOf, fullRepair, equipmentAC, applyWeaponPenalty} from './rules.mjs';
+import {LEVELS, normalize, lose, mend, penalty, naturalD20, kindOf, fullRepair, equipmentAC, applyWeaponPenalty, criticalHit, defenseItems} from './rules.mjs';
 const MOD='averis-durability-system', FLAG='durability', EFFECT='acPenalty';
 // D&D5e 5.3.3 uses postRollAttack(rolls, {subject: activity}) and transfer-effect suppression on unequipped equipment.
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dialog=()=>foundry.applications.api.DialogV2;
 const gm=()=>game.user.isGM;
-const queues=new Map(), actorQueues=new Map(), seen=new WeakSet();
+const queues=new Map(), actorQueues=new Map();
+const processed=new Set();
+function claim(key){if(!key||processed.has(key))return false;processed.add(key);while(processed.size>2048)processed.delete(processed.values().next().value);return true;}
+function activeGM(){return game.users?.activeGM??Array.from(game.users??[]).find(u=>u.isGM&&u.active);}
+function designated(userId){const g=activeGM();return g?g.id===game.user.id:userId===game.user.id;}
 const state=item=>normalize(item.getFlag(MOD,FLAG),game.settings.get(MOD,'defaultMax'));
 const rarity=item=>item.system?.rarity||'';
 const fail=e=>{console.error(MOD,e);ui.notifications.error(`Averis Durability: ${e.message??e}`);};
@@ -115,7 +119,9 @@ function headerButton(app,document,kind,fn){
 }
 Hooks.once('init',()=>{
   game.settings.register(MOD,'defaultMax',{name:'Default Durability',hint:'Minimum 3. Override per equipment item to reflect quality.',scope:'world',config:true,type:Number,range:{min:3,max:100,step:1},default:3});
-  game.settings.register(MOD,'autoWeapon',{name:'Automatic weapon Natural 1',hint:'On the rolling client, tracked weapons lose 1 Durability on an actual selected d20 result of 1. Disable if another automation tracks this.',scope:'world',config:true,type:Boolean,default:false});
+  game.settings.register(MOD,'autoWeapon',{name:'Automatic weapon Natural 1',hint:'On the rolling client, tracked weapons lose 1 Durability on an actual selected d20 result of 1. Disable if another automation tracks this.',scope:'world',config:true,type:Boolean,default:true});
+  game.settings.register(MOD,'autoDefense',{name:'Automatic armor and shield critical damage',hint:'Native single-target critical hits and confirmed Midi-QOL hit targets. Only tracked equipped gear is affected.',scope:'world',config:true,type:Boolean,default:true});
+  game.settings.register(MOD,'automationVersion',{scope:'world',config:false,type:Number,default:0});
   game.settings.register(MOD,'chatLog',{name:'Show changes in chat',scope:'world',config:true,type:Boolean,default:true});
   game.modules.get(MOD).api={openItem,openActor,getState:state,damage:(item)=>gm()?damage(item):Promise.reject(Error('GM only')),repair:gmRepair,repairAll,resync:(actor)=>gm()?syncActorAC(actor):Promise.reject(Error('GM only'))};
 });
@@ -127,33 +133,96 @@ Hooks.on('renderActorSheet',app=>{const actor=app.document??app.actor;if(actor?.
 function shouldSync(userId,actor){return userId===game.user.id&&actor?.isOwner;}
 Hooks.on('updateItem',(item,changes,_options,userId)=>{
   const actor=actorOf(item);if(!shouldSync(userId,actor)||!['armor','shield'].includes(kindOf(item)))return;
-  if(foundry.utils.getProperty(changes,'system.equipped')!==undefined||Object.hasOwn(changes,'system.equipped')||foundry.utils.getProperty(changes,'system.type.value')!==undefined)syncActorAC(actor).catch(fail);
+  if(foundry.utils.getProperty(changes,'flags.'+MOD+'.'+FLAG)!==undefined||Object.hasOwn(changes,'flags.'+MOD+'.'+FLAG)||foundry.utils.getProperty(changes,'system.equipped')!==undefined||Object.hasOwn(changes,'system.equipped')||foundry.utils.getProperty(changes,'system.type.value')!==undefined)syncActorAC(actor).catch(fail);
 });
 for(const event of ['createItem','deleteItem'])Hooks.on(event,(item,_options,userId)=>{const actor=actorOf(item);if(shouldSync(userId,actor)&&['armor','shield'].includes(kindOf(item)))syncActorAC(actor).catch(fail);});
 Hooks.on('updateActor',(actor,changes,_options,userId)=>{if(shouldSync(userId,actor)&&(foundry.utils.getProperty(changes,'system.attributes.ac.calc')!==undefined||Object.hasOwn(changes,'system.attributes.ac.calc')))syncActorAC(actor).catch(fail);});
-function actualWeapon(subject){const item=subject?.item;return item?.actor?.items?.get(item.id)??item;}
+function actualWeapon(subject){const item=subject?.item??(subject?.documentName==='Item'?subject:null);return item?.actor?.items?.get(item.id)??item;}
 function weaponRollState(process){const item=actualWeapon(process?.subject);return kindOf(item)==='weapon'?state(item):null;}
-for(const [type,hook] of [['attack','Attack'],['damage','Damage']]){
-  Hooks.on('dnd5e.preRoll'+hook,process=>{const s=weaponRollState(process);if(s?.enabled&&s.level===4){ui.notifications.warn('Broken weapon: roll blocked.');return false;}});
-  Hooks.on('dnd5e.postBuild'+hook+'RollConfig',(process,roll,index)=>{
-    const s=weaponRollState(process);if(!s?.enabled||!s.level||s.level===4)return;
-    const base=process.rolls?.findIndex(r=>r.base===true)??-1;
-    applyWeaponPenalty(roll,s.level,type,type==='attack'||index===(base<0?0:base));
-  });
+function modifyRoll(process,roll,index,type,knownState=null){
+  const s=knownState??weaponRollState(process);if(!s?.enabled||!s.level||s.level===4)return;
+  const base=process.rolls?.findIndex(r=>r.base===true)??-1;
+  applyWeaponPenalty(roll,s.level,type,type==='attack'||index===(base<0?0:base));
 }
+for(const [type,hook] of [['attack','Attack'],['damage','Damage']]){
+  Hooks.on('dnd5e.preRoll'+hook,(process,dialog)=>{
+    const s=weaponRollState(process);if(!s?.enabled)return;
+    if(s.level===4){ui.notifications.warn('Broken weapon: roll blocked.');return false;}
+    if(!s.level)return;
+    // The damage configuration already contains its parts before the dialog is built.
+    if(type==='damage')process.rolls?.forEach((roll,index)=>modifyRoll(process,roll,index,type,s));
+    // Attack parts are added by the system's buildConfig callback. Wrap it without changing its return.
+    if(type==='attack'&&dialog?.options&&typeof dialog.options.buildConfig==='function'){
+      const original=dialog.options.buildConfig;
+      dialog.options.buildConfig=function(p,r,form,index){const result=original.call(this,p,r,form,index);modifyRoll(p,r,index,type,s);return result;};
+    }
+  });
+  Hooks.on('dnd5e.postBuild'+hook+'RollConfig',(process,roll,index)=>modifyRoll(process,roll,index,type));
+}
+// Capture exact scene token UUIDs before the roll dialog opens; do not read changing targets after the roll.
+Hooks.on('dnd5e.preRollAttack',(process,_dialog,message)=>{
+  if(!message)return;
+  const item=actualWeapon(process.subject);
+  const targets=Array.from(game.user.targets??[]).map(t=>t.document??t).filter(t=>t?.uuid&&t.actor).map(t=>({uuid:t.uuid,ac:Number(t.actor.system?.attributes?.ac?.value)}));
+  message.data??={};foundry.utils.setProperty(message.data,'flags.'+MOD+'.attack',{itemUuid:item?.uuid??null,targets});
+});
+async function recordWeapon(item,roll,key){
+  if(!item?.isOwner||kindOf(item)!=='weapon'||!state(item).enabled||naturalD20(roll)!==1||!game.settings.get(MOD,'autoWeapon'))return;
+  if(claim('weapon:'+key))await damage(item,'Automatic Natural 1',true);
+}
+async function recordDefense(actor,key){
+  if(!gm()||!actor?.isOwner||!game.settings.get(MOD,'autoDefense'))return;
+  if(!claim('defense:'+key+':'+actor.uuid))return;
+  for(const item of defenseItems(actor.items,state))await damage(item,'Automatic received critical hit',true);
+}
+async function nativeAttack(message,userId){
+  if(!designated(userId))return;
+  const info=message.getFlag(MOD,'attack');
+  if(!info||!message.id||!message.rolls?.length)return;
+  const rolls=message.rolls;
+  if(info.itemUuid){const item=await fromUuid(info.itemUuid);for(let i=0;i<rolls.length;i++)await recordWeapon(item,rolls[i],message.id+':'+i);}
+  // Midi-QOL has final hit adjudication, so leave defense processing to its completed workflow.
+  if(game.modules.get('midi-qol')?.active||!gm()||!game.settings.get(MOD,'autoDefense'))return;
+  if(info.targets?.length!==1||rolls.length!==1)return;
+  const target=info.targets[0];if(!criticalHit(rolls[0],target.ac))return;
+  const token=await fromUuid(target.uuid);if(token?.actor)await recordDefense(token.actor,message.id);
+}
+Hooks.on('createChatMessage',(message,_options,userId)=>{nativeAttack(message,userId).catch(fail);});
+// Midi-QOL's completed workflow supplies final hit targets. It runs on the rolling client;
+// use a world chat message flag as a GM-visible relay when the roller is not GM.
+const MIDI_FLAG='midiCritical';
+async function processMidi(message,userId){
+  if(!gm()||!designated(userId))return;
+  const info=message.getFlag(MOD,MIDI_FLAG);if(!info?.key||!Array.isArray(info.targets))return;
+  for(const uuid of new Set(info.targets)){const token=await fromUuid(uuid);if(token?.actor)await recordDefense(token.actor,'midi:'+info.key);}
+}
+Hooks.on('updateChatMessage',(message,changes,_options,userId)=>{
+  if(foundry.utils.getProperty(changes,'flags.'+MOD+'.'+MIDI_FLAG)!==undefined||Object.hasOwn(changes,'flags.'+MOD+'.'+MIDI_FLAG))processMidi(message,userId).catch(fail);
+});
+Hooks.on('midi-qol.RollComplete',workflow=>{
+  if(!game.settings.get(MOD,'autoDefense')||workflow?.isCritical!==true||!workflow.hitTargets?.size)return;
+  const targets=Array.from(workflow.hitTargets).map(t=>(t.document??t).uuid).filter(Boolean);
+  if(!targets.length)return;
+  const msg=workflow.attackRoll?.parent??game.messages.get(workflow.itemCardId);
+  const key=msg?.id??workflow.uuid;
+  if(!key)return;
+  if(gm()&&designated(game.user.id)){for(const uuid of targets)void fromUuid(uuid).then(t=>t?.actor&&recordDefense(t.actor,'midi:'+key)).catch(fail);}
+  else if(msg?.isOwner&&typeof msg.setFlag==='function')void msg.setFlag(MOD,MIDI_FLAG,{key,targets}).catch(fail);
+});
 // Resync already tracked world actors and old module effects on the active GM's client.
 Hooks.once('ready',async()=>{
-  if(!gm()||(game.users?.activeGM&&game.users.activeGM.id!==game.user.id))return;
+  if(!gm()||!designated(game.user.id))return;
+  if(game.settings.get(MOD,'automationVersion')<3){await game.settings.set(MOD,'autoWeapon',true);await game.settings.set(MOD,'autoDefense',true);await game.settings.set(MOD,'automationVersion',3);ui.notifications.info('Averis Durability v0.3.0: automatic weapon and defense tracking enabled.');}
   for(const actor of game.actors??[]){
     if(Array.from(actor.items??[]).some(i=>['armor','shield'].includes(kindOf(i))&&(state(i).enabled||Array.from(i.effects??[]).some(ownedAC)))||Array.from(actor.effects??[]).some(ownedAC)){
       try{await syncActorAC(actor);}catch(e){console.error(MOD,e);}
     }
   }
 });
+// Fallback for native attacks that deliberately suppress chat creation. Never double-count a posted roll.
 Hooks.on('dnd5e.postRollAttack',(rolls,data)=>{
-  const item=data?.subject?.item;if(!item||!Array.isArray(rolls))return;
-  const fresh=rolls.filter(r=>r&&typeof r==='object'&&!seen.has(r));fresh.forEach(r=>seen.add(r));
-  if(kindOf(item)==='weapon'&&item.isOwner&&state(item).enabled){for(const r of fresh)if(naturalD20(r)===1){if(game.settings.get(MOD,'autoWeapon'))damage(item,'Natural 1',true).catch(fail);else ui.notifications.warn(`${item.name}: Natural 1 — GM can record durability loss.`);}}
-  if(fresh.some(r=>r.isCritical===true||naturalD20(r)===20))ui.notifications.info('Critical attack: GM records armor/shield damage only if the attack hit.');
+  if(!Array.isArray(rolls)||!designated(game.user.id))return;
+  const item=actualWeapon(data?.subject);
+  for(const roll of rolls){if(roll.parent?.id||!claim(roll))continue;void recordWeapon(item,roll,foundry.utils.randomID()).catch(fail);}
 });
 Hooks.on('dnd5e.preUseActivity',(activity)=>{const item=activity?.item;if(!item||!kindOf(item))return;const s=state(item);if(s.enabled&&s.level===4){ui.notifications.warn(`${item.name} is Broken and unusable.`);return false;}});
