@@ -17,13 +17,14 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, zipfile, pathlib
-          with zipfile.ZipFile("dist/averis-durability-system-0.1.1.zip") as z:
+          with zipfile.ZipFile("dist/averis-durability-system-0.1.2.zip") as z:
               assert z.testzip() is None
               for path in ["scripts/rules.mjs","scripts/main.mjs","styles/durability.css","tests/rules.test.mjs","module.json","README.md"]:
-                  assert z.read("averis-durability-system/" + path) == pathlib.Path(path).read_bytes(), path
+                  assert z.read(path) == pathlib.Path(path).read_bytes(), path
           m=json.loads(pathlib.Path("module.json").read_text())
           assert m["compatibility"]["minimum"] == m["compatibility"]["maximum"] == "14"
           assert m["relationships"]["systems"][0]["compatibility"] == {"minimum":"5.3.3","verified":"5.3.3","maximum":"5.3.3"}
-          assert m["version"] == "0.1.1"
-          assert m["download"].endswith("/dist/averis-durability-system-0.1.1.zip")
+          assert m["version"] == "0.1.2"
+          assert m["relationships"]["systems"][0]["manifest"].endswith("/release-5.3.3/system.json")
+          assert m["download"].endswith("/dist/averis-durability-system-0.1.2.zip")
           PY

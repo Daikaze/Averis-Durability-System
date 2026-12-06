@@ -1,9 +1,9 @@
-# Averis Durability System v0.1.1
+# Averis Durability System v0.1.2
 Foundry VTT 14 only; targeted at D&D5e 5.3.3 only. English interface. No external modules required.
 
 ## Install
 In Foundry Setup > Add-on Modules > Install Module, paste this manifest URL:
-https://raw.githubusercontent.com/Daikaze/Averis-Durability-System/main/module.json
+https://raw.githubusercontent.com/Daikaze/Averis-Durability-System/refs/heads/main/module.json
 
 Alternatively, close Foundry, extract the `averis-durability-system` directory into your Foundry Data/modules directory, restart, and enable the module in Manage Modules. Open an Actor or weapon/armor/shield Item sheet and click the hammer in the header. Players with ownership may view the saved status; manual edits are GM-only. Enable tracking per item and set maximum Durability (default 3). Existing items are untouched until enabled.
 
@@ -23,3 +23,6 @@ API documentation: https://github.com/foundryvtt/dnd5e/wiki/Hooks ; https://gith
 ## v0.1.1
 - Manifest targets exactly D&D5e 5.3.3, retaining Foundry v14 only. No flag schema change.
 - Checked the tagged 5.3.3 attack hook, equipment schema and AC formula field against upstream source. Equipped-state suppression is handled by the system; legacy sheet hooks are also supported. Existing module-created AC effects are resynchronized when GM saves the item's Durability settings.
+
+## v0.1.2 — Installer packaging
+The automatic installer ZIP contains module.json at its archive root. For manual installation, create Data/modules/averis-durability-system and extract the ZIP contents into that directory. The explicit D&D5e dependency manifest points to the 5.3.3 tag. Core and system version restrictions are unchanged.
