@@ -1,4 +1,5 @@
 import {LEVELS, normalize, lose, mend, penalty, naturalD20, kindOf, fullRepair, equipmentAC, applyWeaponPenalty, criticalHit, defenseItems} from './rules.mjs';
+import {trackedView,decorateInventory,decorateItemSheet,canReadDurability} from './player-view.mjs';
 const MOD='averis-durability-system', FLAG='durability', EFFECT='acPenalty';
 // D&D5e 5.3.3 uses postRollAttack(rolls, {subject: activity}) and transfer-effect suppression on unequipped equipment.
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -71,8 +72,9 @@ async function damage(item,reason='Manual damage',automatic=false){return enqueu
 });}
 const option=(v,label,selected)=>`<option value="${esc(v)}"${selected?' selected':''}>${esc(label)}</option>`;
 async function openItem(item){
-  if(!kindOf(item)||!item?.isOwner)return;
+  if(!kindOf(item)||!canReadDurability(item,game.user))return;
   const s=state(item),kind=kindOf(item),locked=!gm();
+  if(locked&&!s.enabled)return;
   const summary=`<div class="ads-panel"><p><strong>${esc(item.name)}</strong> · ${esc(kind)} · ${esc(rarity(item)||'No rarity')}</p><p class="ads-stage">${s.enabled?`${LEVELS[s.level]} · ${s.current}/${s.max} Durability`:'Not tracked'}</p><progress value="${s.current}" max="${s.max}"></progress><p>${esc(penalty(kind,s.level))}</p>`;
   if(locked){await dialog().prompt({window:{title:'Averis Durability'},content:summary+'</div>',rejectClose:false,ok:{label:'Close'}});return;}
   const content=summary+`<div class="form-group"><label>Enable tracking</label><input name="enabled" type="checkbox" ${s.enabled?'checked':''}></div><div class="form-group"><label>Maximum Durability</label><input name="max" type="number" min="3" max="100" value="${s.max}"></div><div class="form-group"><label>Current Durability</label><input name="current" type="number" min="0" max="100" value="${s.current}"></div><div class="form-group"><label>Damage Level</label><select name="level">${LEVELS.map((n,i)=>option(i,n,i===s.level)).join('')}</select></div><p class="hint">Save enables or changes tracking. GM Full Repair restores maximum Durability and Intact immediately, without requirements. Repair (Rules) retains the normal campaign procedure.</p></div>`;
@@ -96,10 +98,10 @@ async function repair(item){
   await enqueue(item,async()=>{const old=state(item),next=normalize({...old,current:v.current,level:v.level});if(next.level>old.level||(next.level===old.level&&next.current<old.current))return ui.notifications.warn('Repair cannot worsen equipment.');await persist(item,next,v.method==='kit'?'Matching-rarity Repair Kit':'Completed 1-day smith repair');});
 }
 async function openActor(actor){
-  if(!actor?.isOwner)return;
-  const items=Array.from(actor.items??[]).filter(kindOf);
-  if(!items.length)return ui.notifications.info('No supported equipment on this actor.');
-  const content=`<div class="ads-panel"><p>Choose a weapon, armor or shield to view or manage its durability.</p><div class="ads-list">${items.map(i=>{const s=state(i);return `<p><strong>${esc(i.name)}</strong> — ${s.enabled?`${LEVELS[s.level]} · ${s.current}/${s.max}`:'Not tracked'}</p>`;}).join('')}</div><div class="form-group"><label>Equipment</label><select name="itemId">${items.map(i=>option(i.id,i.name,false)).join('')}</select></div></div>`;
+  if(!canReadDurability(actor,game.user))return;
+  const items=Array.from(actor.items??[]).filter(i=>kindOf(i)&&(gm()||state(i).enabled));
+  if(!items.length)return ui.notifications.info(gm()?'No supported equipment on this actor.':'No tracked equipment on this character.');
+  const content=`<div class="ads-panel"><p>Choose a weapon, armor or shield to view or manage its durability.</p><div class="ads-list">${items.map(i=>{const s=state(i);return `<p><strong>${esc(i.name)}</strong> — ${s.enabled?`${LEVELS[s.level]} · ${s.current}/${s.max} Durability · ${esc(penalty(kindOf(i),s.level))}`:'Not tracked'}</p>`;}).join('')}</div><div class="form-group"><label>Equipment</label><select name="itemId">${items.map(i=>option(i.id,i.name,false)).join('')}</select></div></div>`;
   const buttons=[{action:'open',label:'Open equipment',default:true,callback:(_e,b)=>({action:'open',id:b.form.elements.itemId.value})}];
   if(gm())buttons.push({action:'repair-selected',label:'GM Repair Selected',callback:(_e,b)=>({action:'repair-selected',id:b.form.elements.itemId.value})},{action:'repair-all',label:'GM Repair All'},{action:'resync',label:'Resync Effects'});
   buttons.push({action:'close',label:'Close'});
@@ -111,9 +113,10 @@ async function openActor(actor){
 }
 // Native sheet header buttons, not attack or activity dialogs.
 function headerButton(app,document,kind,fn){
-  const root=app.element?.querySelector?app.element:app.element?.[0];if(!root?.querySelector||!document?.isOwner)return;
+  const root=app.element?.querySelector?app.element:app.element?.[0];if(!root?.querySelector||!canReadDurability(document,game.user))return;
+  if(!gm()&&kind==='item'&&!state(document).enabled)return;
   const header=root.querySelector('.window-header');if(!header||header.querySelector('.ads-header-button'))return;
-  const b=globalThis.document.createElement('button');b.type='button';b.className='header-control icon fa-solid fa-hammer ads-header-button';b.title='Averis Durability';b.setAttribute('aria-label','Averis Durability');
+  const b=globalThis.document.createElement('button');b.type='button';b.className='header-control icon fa-solid fa-hammer ads-header-button';b.title=gm()?'Averis Durability Manager':'View Tracked Durability';b.setAttribute('aria-label',b.title);
   b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();Promise.resolve(fn(document)).catch(fail);});
   const close=header.querySelector('[data-action="close"]');if(close?.parentElement===header)header.insertBefore(b,close);else header.append(b);
 }
@@ -125,10 +128,44 @@ Hooks.once('init',()=>{
   game.settings.register(MOD,'chatLog',{name:'Show changes in chat',scope:'world',config:true,type:Boolean,default:true});
   game.modules.get(MOD).api={openItem,openActor,getState:state,damage:(item)=>gm()?damage(item):Promise.reject(Error('GM only')),repair:gmRepair,repairAll,resync:(actor)=>gm()?syncActorAC(actor):Promise.reject(Error('GM only'))};
 });
-Hooks.on('renderItemSheetV2',app=>{const item=app.document??app.item;if(item?.documentName==='Item'&&kindOf(item))headerButton(app,item,'item',openItem);});
-Hooks.on('renderActorSheetV2',app=>{const actor=app.document??app.actor;if(actor?.documentName==='Actor')headerButton(app,actor,'actor',openActor);});
-Hooks.on('renderItemSheet',app=>{const item=app.document??app.item;if(item?.documentName==='Item'&&kindOf(item))headerButton(app,item,'item',openItem);});
-Hooks.on('renderActorSheet',app=>{const actor=app.document??app.actor;if(actor?.documentName==='Actor')headerButton(app,actor,'actor',openActor);});
+// Read-only visibility on native D&D5e and compatible third-party sheets.
+const visibleSheets=new Map();
+function sheetRoot(app,html){return app.element?.querySelector?app.element:app.element?.[0]??(html?.querySelector?html:html?.[0]);}
+function paintSheet(app,doc,kind,html){
+  const root=sheetRoot(app,html);if(!root?.querySelector)return;
+  if(!canReadDurability(doc,game.user)){
+    root.querySelectorAll('.ads-inventory-status,.ads-item-status,.ads-header-button').forEach(el=>el.remove());return;
+  }
+  visibleSheets.set(app,{doc,kind});
+  if(kind==='actor'){
+    headerButton(app,doc,kind,openActor);
+    decorateInventory(root,doc,state);
+  }else if(kindOf(doc)){
+    if(!gm()&&!state(doc).enabled)root.querySelector('.ads-header-button')?.remove();
+    else headerButton(app,doc,kind,openItem);
+    decorateItemSheet(root,doc,state);
+  }
+}
+function actorRender(app,html){const doc=app.document??app.actor;if(doc?.documentName==='Actor')paintSheet(app,doc,'actor',html);}
+function itemRender(app,html){const doc=app.document??app.item;if(doc?.documentName==='Item')paintSheet(app,doc,'item',html);}
+for(const hook of ['renderActorSheetV2','renderActorSheet','renderTidy5eCharacterSheet','renderTidy5eNPCSheet'])Hooks.on(hook,actorRender);
+for(const hook of ['renderItemSheetV2','renderItemSheet','renderTidy5eItemSheet'])Hooks.on(hook,itemRender);
+Hooks.on('renderApplicationV2',(app,html)=>{
+  const root=sheetRoot(app,html);if(!root?.querySelector)return;
+  const doc=app.document??app.actor??app.item;
+  if(doc?.documentName==='Actor'&&(root.matches?.('.actor.sheet,.dnd5e2.sheet.actor')||root.querySelector('.inventory-element,[data-tab="inventory"],[data-item-id]')))actorRender(app,html);
+  else if(doc?.documentName==='Item'&&(root.matches?.('.item.sheet,.dnd5e2.sheet.item')||app.constructor?.name?.includes('ItemSheet')))itemRender(app,html);
+});
+function forgetSheet(app){visibleSheets.delete(app);}
+for(const hook of ['closeApplicationV2','closeApplication','closeActorSheet','closeItemSheet'])Hooks.on(hook,forgetSheet);
+function refreshVisibility(item){
+  const actor=actorOf(item);
+  for(const [app,entry] of visibleSheets){
+    const root=sheetRoot(app);if(!root?.isConnected){visibleSheets.delete(app);continue;}
+    if(entry.doc.uuid===item.uuid||(actor&&entry.doc.uuid===actor.uuid))paintSheet(app,entry.doc,entry.kind);
+  }
+}
+for(const hook of ['updateItem','createItem','deleteItem'])Hooks.on(hook,item=>refreshVisibility(item));
 // A single owner handles each document mutation; hooks do not modify unrelated effects.
 function shouldSync(userId,actor){return userId===game.user.id&&actor?.isOwner;}
 Hooks.on('updateItem',(item,changes,_options,userId)=>{
