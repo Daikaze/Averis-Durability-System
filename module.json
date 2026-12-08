@@ -2,7 +2,7 @@
   "id": "averis-durability-system",
   "title": "Averis Durability System",
   "description": "Equipment durability, damage levels, GM repairs and critical-roll tracking for Averis.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "authors": [
     {
       "name": "Daikaze"
@@ -28,12 +28,12 @@
     ]
   },
   "esmodules": [
-    "scripts/main-0.4.0.mjs"
+    "scripts/main-0.4.1.mjs"
   ],
   "styles": [
-    "styles/durability-0.4.0.css"
+    "styles/durability-0.4.1.css"
   ],
   "url": "https://github.com/Daikaze/Averis-Durability-System",
   "manifest": "https://raw.githubusercontent.com/Daikaze/Averis-Durability-System/refs/heads/main/module.json",
-  "download": "https://raw.githubusercontent.com/Daikaze/Averis-Durability-System/refs/heads/main/dist/averis-durability-system-0.4.0.zip"
+  "download": "https://raw.githubusercontent.com/Daikaze/Averis-Durability-System/refs/heads/main/dist/averis-durability-system-0.4.1.zip"
 }

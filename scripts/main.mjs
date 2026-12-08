@@ -1,5 +1,6 @@
 import {LEVELS, normalize, lose, mend, penalty, naturalD20, kindOf, fullRepair, equipmentAC, applyWeaponPenalty, criticalHit, defenseItems} from './rules.mjs';
-import {trackedView,decorateInventory,decorateItemSheet,canReadDurability} from './player-view.mjs';
+import {decorateInventory,decorateItemSheet,canReadDurability} from './player-view.mjs';
+import {PlayerDurabilityWindow} from './player-window-0.4.1.mjs';
 const MOD='averis-durability-system', FLAG='durability', EFFECT='acPenalty';
 // D&D5e 5.3.3 uses postRollAttack(rolls, {subject: activity}) and transfer-effect suppression on unequipped equipment.
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -74,9 +75,9 @@ const option=(v,label,selected)=>`<option value="${esc(v)}"${selected?' selected
 async function openItem(item){
   if(!kindOf(item)||!canReadDurability(item,game.user))return;
   const s=state(item),kind=kindOf(item),locked=!gm();
-  if(locked&&!s.enabled)return;
+  if(locked&&!s.enabled)return ui.notifications.info('Durability is not tracked for this item.');
   const summary=`<div class="ads-panel"><p><strong>${esc(item.name)}</strong> · ${esc(kind)} · ${esc(rarity(item)||'No rarity')}</p><p class="ads-stage">${s.enabled?`${LEVELS[s.level]} · ${s.current}/${s.max} Durability`:'Not tracked'}</p><progress value="${s.current}" max="${s.max}"></progress><p>${esc(penalty(kind,s.level))}</p>`;
-  if(locked){await dialog().prompt({window:{title:'Averis Durability'},content:summary+'</div>',rejectClose:false,ok:{label:'Close'}});return;}
+  if(locked)return PlayerDurabilityWindow.open(item);
   const content=summary+`<div class="form-group"><label>Enable tracking</label><input name="enabled" type="checkbox" ${s.enabled?'checked':''}></div><div class="form-group"><label>Maximum Durability</label><input name="max" type="number" min="3" max="100" value="${s.max}"></div><div class="form-group"><label>Current Durability</label><input name="current" type="number" min="0" max="100" value="${s.current}"></div><div class="form-group"><label>Damage Level</label><select name="level">${LEVELS.map((n,i)=>option(i,n,i===s.level)).join('')}</select></div><p class="hint">Save enables or changes tracking. GM Full Repair restores maximum Durability and Intact immediately, without requirements. Repair (Rules) retains the normal campaign procedure.</p></div>`;
   const action=await dialog().wait({window:{title:'Averis Durability System'},content,rejectClose:false,buttons:[
     {action:'save',label:'Save',default:true,callback:(_e,b)=>({action:'save',enabled:b.form.elements.enabled.checked,max:b.form.elements.max.value,current:b.form.elements.current.value,level:b.form.elements.level.value})},
@@ -99,7 +100,8 @@ async function repair(item){
 }
 async function openActor(actor){
   if(!canReadDurability(actor,game.user))return;
-  const items=Array.from(actor.items??[]).filter(i=>kindOf(i)&&(gm()||state(i).enabled));
+  if(!gm())return PlayerDurabilityWindow.open(actor);
+  const items=Array.from(actor.items??[]).filter(i=>kindOf(i));
   if(!items.length)return ui.notifications.info(gm()?'No supported equipment on this actor.':'No tracked equipment on this character.');
   const content=`<div class="ads-panel"><p>Choose a weapon, armor or shield to view or manage its durability.</p><div class="ads-list">${items.map(i=>{const s=state(i);return `<p><strong>${esc(i.name)}</strong> — ${s.enabled?`${LEVELS[s.level]} · ${s.current}/${s.max} Durability · ${esc(penalty(kindOf(i),s.level))}`:'Not tracked'}</p>`;}).join('')}</div><div class="form-group"><label>Equipment</label><select name="itemId">${items.map(i=>option(i.id,i.name,false)).join('')}</select></div></div>`;
   const buttons=[{action:'open',label:'Open equipment',default:true,callback:(_e,b)=>({action:'open',id:b.form.elements.itemId.value})}];
@@ -159,6 +161,7 @@ Hooks.on('renderApplicationV2',(app,html)=>{
 function forgetSheet(app){visibleSheets.delete(app);}
 for(const hook of ['closeApplicationV2','closeApplication','closeActorSheet','closeItemSheet'])Hooks.on(hook,forgetSheet);
 function refreshVisibility(item){
+  PlayerDurabilityWindow.refresh(item);
   const actor=actorOf(item);
   for(const [app,entry] of visibleSheets){
     const root=sheetRoot(app);if(!root?.isConnected){visibleSheets.delete(app);continue;}

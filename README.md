@@ -41,3 +41,6 @@ The automatic installer ZIP contains module.json at its archive root. For manual
 
 ## v0.4.0 — Player durability visibility
 Tracked weapons, armor and shields show their current/max durability and damage level beside the item name in native inventory rows, and in the item sheet header. The badge provides the penalty as accessible text and a tooltip where supported. The hammer button opens a read-only view for owners; the player's Actor manager lists only tracked equipment and its penalties, while GMs retain access to all supported items. Open sheet indicators refresh on item updates on every client. No repair/management privileges are added, and no existing item flags or rules are changed. Native D&D5e 5.3.3 inventory selectors and best-effort third-party sheet support are included; live Foundry/Tidy testing is still needed.
+
+## v0.4.1 — Player window hotfix
+Player item and actor entry points now open a native ApplicationV2 / Handlebars window instead of DialogV2. A dedicated template displays tracked equipment, durability, condition and penalty, with an explicit empty state. Player windows rerender after item changes, and use existing owner permission checks. GM dialogs, repair controls, automation and stored flags are unchanged. Tested through mocked application context and template checks; live Foundry rendering is still required.
