@@ -5,7 +5,7 @@ const {ApplicationV2,HandlebarsApplicationMixin}=foundry.applications.api;
 const state=item=>normalize(item.getFlag(MOD,'durability'),game.settings.get(MOD,'defaultMax'));
 export function buildPlayerContext(doc,user,getState=state){
  const allowed=canReadDurability(doc,user);
- const items=allowed?(doc.documentName==='Actor'?Array.from(doc.items??[]):[doc]):[];
+ const items=allowed?(doc.documentName==='Actor'?Array.from(doc.items?.values?.()??doc.items??[]):[doc]):[];
  const rows=items.flatMap(item=>{
    const view=trackedView(item,getState);
    if(!view||!canReadDurability(item,user))return [];
